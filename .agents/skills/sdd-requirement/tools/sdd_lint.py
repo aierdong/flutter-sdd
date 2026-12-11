@@ -9,7 +9,7 @@
     L01  头部六项字段齐全且取值合法，Spec 编号与目录名一致（类型 / Status / 上游）
     L02  第 1–7 节标题齐全
     L03  R 编号连续、不重复、不超过 12 条
-    L04  每条 R 有「反例」与「可观察证据」，范畴取值合法
+    L04  每条 R 有正文、反例与可观察证据，范畴取值合法。正文含分号只提示复核
     L05  第 5 节每条「不做」带「理由：」
     L06  第 7 节每条待决问题带「维度：<ID>」与 A / B 两个选项；有待决问题不得批准
     L07  头部「附带交付」与 R 上的范畴标记互相登记
@@ -212,6 +212,7 @@ class Report:
     """收集校验结果，最后决定输出与退出码。"""
 
     def __init__(self) -> None:
+        self.warnings: List[str] = []
         self.failures: List[str] = []
         self.checked: List[str] = []
         # spec.md 头部声明的类型，供 grill.md 核对。
@@ -237,6 +238,8 @@ class Report:
 
     def report(self, path: str) -> int:
         print('spec-lint  %s' % path)
+        for item in self.warnings:
+            print('WARN  %s' % item)
         if not self.failures:
             print('PASS  %d 项检查全部通过' % len(self.checked))
             return 0
@@ -305,7 +308,8 @@ def check_head(rep: Report, head: Dict[str, str]) -> None:
 
 
 def check_rs(rep: Report, section: str) -> None:
-    """L03 编号连续且不超规模；L04 每条有反例、证据与合法范畴。"""
+    """L03 检查编号和数量。L04 检查正文、反例、证据和范畴。"""
+    section = _COMMENT.sub('', section)
     marks = list(_R_MARK.finditer(section))
     if not marks:
         rep.fail('L03', '第 4 节没有任何 R 条目')
@@ -325,6 +329,13 @@ def check_rs(rep: Report, section: str) -> None:
     rep.ok('L03')
 
     for rid, block in blocks:
+        body = re.split(r'^[ \t]*(?:-[ \t]+)?\*\*(?:反例|可观察证据|范畴|取代)\*\*[：:]',
+                        block, maxsplit=1, flags=re.MULTILINE)[0]
+        prose = re.sub(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)', ' ', body, flags=re.DOTALL)
+        if not prose.strip():
+            rep.fail('L04', '%s 缺少需求正文。请用白话说明在什么情况下，谁会做什么。' % rid)
+        elif re.search(r'[；;]', prose):
+            rep.warnings.append('L04  %s 的正文用了分号。请复核这些句子是否说明同一个验收结果，不必只为标点改写。' % rid)
         for field in ('反例', '可观察证据'):
             hit = re.search(r'\*\*%s\*\*[：:]\s*(.*)' % field, block)
             if hit is None:

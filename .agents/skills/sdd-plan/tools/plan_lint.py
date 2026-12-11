@@ -26,7 +26,7 @@ Agent 使用字段列表填写计划，并用四级标题分隔记录。
          显式决策记录字段完整，允许仅引用 2.1 而无新增取舍；风险记录与对证记录存在；不判语义通过
     L09  spec 第 7 节还有待决项时，plan 不得存在
     L10  人读区：第 1 节有「用户会看到的变化」、无裸维度 ID、拍板项是问句或指向 2.1；
-         2.1 的「为什么」一句话、不超字数
+         2.1 的「为什么」不用分号、不超字数；3.1 的正文按段落和列表项检查分号数量与段落密度
     L11  可见面：第 1 节「覆盖核对」记录覆盖 spec 每条 R，落点引文能在「用户会看到的变化」里逐字找到
 
 只检查格式和能直接判断的内容。方案与任务语义需在明确范围内独立审阅，不保证穷尽。
@@ -808,12 +808,28 @@ def _is_pitch_question(item: str) -> bool:
     return '？' in item or '?' in item or PITCH_POINTER in item
 
 
-def check_human(rep: Report, sections: Dict[int, str]) -> None:
-    """L10 人读区：第 1 节是人话，2.1 每条一个决定。
+def check_design_prose(rep: Report, section: str) -> None:
+    """只检查第 3.1 节的正文段落。Markdown 软换行不结束段落。"""
+    boundary = (r'(?m)^[ \t]*(?:\r?$|#{1,6}[ \t]+[^\n]*|\|[^\n]*|'
+                r'\*\*[^*\n]+\*\*[：:]?[ \t]*\r?$|(?:[-+*]|\d+[.)])[ \t]+)')
+    for paragraph in re.split(boundary, mask_structure(section)):
+        # 标点只按可见正文计数，诊断仍引用原文，方便作者定位。
+        prose = re.sub(r'(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)', ' ', paragraph, flags=re.DOTALL)
+        prose = re.sub(r'\]\([^()\n]*\)', ']', prose)
+        semicolons = len(re.findall(r'[；;]', prose))
+        dense = (len(re.findall(r'[㐀-鿿]', prose)) >= 120
+                 and len(re.findall(r'[。！？]', prose)) >= 4)
+        if semicolons >= 2 or dense:
+            start = ' '.join(paragraph.replace('**', '').split())[:24]
+            reason = '有 %d 个分号' % semicolons if semicolons >= 2 else '至少有 120 个汉字和 4 个句末标点'
+            rep.fail('L10', '第 3.1 节「%s…」这一段%s。请按问题分段，把并列条件写成完整句或无序列表，不要删掉必要条件。'
+                     % (start, reason))
 
-    这条闸门拦的是最确定的三种退化——用 ID 指代内容、一格塞几件事、摘要里没有成品画面。
-    文风本身判不了，剩下的靠阶段 4 的自检与交付时的第一句话。
-    """
+
+def check_human(rep: Report, sections: Dict[int, str]) -> None:
+    """L10 检查摘要、例外理由和设计正文中可机械识别的写作问题。"""
+    if rep.status in ('design-ok', 'approved'):
+        check_design_prose(rep, split_subsections(sections.get(3, '')).get('3.1', ''))
     summary = _COMMENT.sub('', sections.get(1, ''))
     if not any(label in summary for label in _VISIBLE_HEADS):
         rep.fail(

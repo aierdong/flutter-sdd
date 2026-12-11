@@ -97,6 +97,27 @@ class PlanLintTests(unittest.TestCase):
             text = self.ready().replace("**需要用户决定的事项**：见 2.1 的 1 条。", "**%s**。" % label)
             self.assert_rejected(text, "L10")
 
+    def test_design_prose_checks_paragraphs_and_list_items(self):
+        def with_design(body):
+            return self.ready().replace('### 3.2 决策', '\n' + body + '\n\n### 3.2 决策')
+
+        actions = ['系统检查文件；缺列时说明原因。', '入口保存结果;随后通知用户。']
+        long_sentence = '如果导入文件缺少必填列，导入入口会告诉用户缺少哪一列，并说明需要怎样修改文件。'
+        for paragraph in (' '.join(actions), '\n'.join(actions), '- ' + '\n  '.join(actions), long_sentence * 4):
+            with self.subTest(paragraph=paragraph):
+                code, output = self.run_plan(with_design(paragraph))
+                self.assertEqual(code, 1, output)
+                self.assertIn('FAIL  L10', output)
+                self.assertIn('第 3.1 节', output)
+
+        for body in ('\n\n'.join(actions), '- ' + '\n- '.join(actions),
+                     '\n'.join('- ' + long_sentence for _ in range(4)),
+                     '<!-- 示例；示例； -->\n~~~mermaid\nflowchart LR; A-->B;\n~~~',
+                     '系统读取 `a;b;c` 和 ``x`;y;z``。参见[格式](https://example.org/a;b;c)。'):
+            with self.subTest(body=body):
+                code, output = self.run_plan(with_design(body))
+                self.assertEqual(code, 0, output)
+
     def test_visible_quotes_do_not_leak_into_later_sections(self):
         for visible in ("用户会看到的变化", "你会看到什么"):
             for pitch in ("需要用户决定的事项", "需要你拍板"):
@@ -488,7 +509,7 @@ class PlanLintTests(unittest.TestCase):
 
     def test_actual_template_filled_as_complete_delivery(self):
         text = self.filled_template().replace('- Status：`draft`', '- Status：`design-ok`')
-        text = text.replace('- <场景>：<Agent 按通行做法定下的做法>', '- 无。')
+        text = text.replace('- <这一条决定什么>：<在这个场景下，谁怎么做>', '- 无。')
         sections = lint.split_sections(text)
         design = sections[3]
         subs = lint.split_subsections(design)

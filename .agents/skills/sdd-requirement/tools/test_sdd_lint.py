@@ -208,6 +208,34 @@ class FieldRecordTest(SddLintTest):
         lint.check_route(rep, grill)
         return rep
 
+    def test_requirement_body_can_explain_one_result_in_paragraphs(self):
+        spec, grill = field_documents()
+        spec = spec.replace('用户提交文件后，系统显示导入结果。',
+                            '用户提交的文件用 `;` 分隔各列。\n\n'
+                            '  导入结束后，系统显示成功导入的行数。')
+        spec = spec.replace('系统完成导入后仍显示空白。', '系统完成导入；页面仍显示空白。')
+        rep = self.validate(spec, grill)
+        self.assertEqual([], rep.failures)
+        self.assertEqual([], rep.warnings)
+
+    def test_requirement_body_cannot_be_replaced_by_its_fields(self):
+        spec, grill = field_documents(extra='R1', tagged=True)
+        spec = spec.replace('用户提交文件后，系统显示导入结果。', '<!-- 未填写 -->')
+        self.assert_failure(self.validate(spec, grill), 'R1 缺少需求正文')
+
+    def test_semicolon_in_requirement_prose_identifies_the_item(self):
+        spec, grill = field_documents()
+        for mark in ('；', ';'):
+            with self.subTest(mark=mark):
+                second = ('- **R2** 用户提交文件。\n\n'
+                          '  部分失败%s成功保留。\n' % mark +
+                          '  - **反例**：成功的行也被删除。\n'
+                          '  - **可观察证据**：用户能找到成功导入的记录。\n')
+                rep = self.validate(spec.replace('## 5.', second + '\n## 5.'), grill)
+                self.assertEqual([], rep.failures)
+                self.assertEqual(1, len(rep.warnings))
+                self.assertIn('R2 的正文用了分号', rep.warnings[0])
+
     def test_new_format_has_no_tables(self):
         for spec_type in lint.CHECK_DIMS:
             with self.subTest(spec_type=spec_type):
